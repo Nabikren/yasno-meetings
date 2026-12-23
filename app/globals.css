@@ -112,11 +112,12 @@ dialog .report { margin-top: 18px; }
   header { padding-top: 22px; }
   .hero { margin: 44px 0 30px; }
   h1 { font-size: 54px; }
+  .hero::after { width: 211px; height: 106px; bottom: 23px; }
   .hero p { margin-top: 10px; }
   textarea { height: 24vh; }
 }
 @media (max-width: 1020px) {
-  .hero::after { width: 175px; left: auto; right: 0; bottom: 30px; }
+  .hero::after { width: 175px; left: auto; right: 0; height: 98px; bottom: 32px; }
 }
 @media (max-width: 810px) {
   .hero::after { display: none; }
@@ -160,4 +161,5 @@ dialog .report { margin-top: 18px; }
 @media (prefers-reduced-motion: reduce) {
   button { transition: none; }
 }
+
 
