@@ -17,7 +17,10 @@ export async function POST(request: Request) {
   if (origin && origin !== pagesOrigin && origin !== new URL(request.url).origin)
     return new Response(null, { status: 403 });
 
-  const response = await summarize(request, env.OPENAI_API_KEY);
+  const response = await summarize(request, {
+    key: env.AI_GATEWAY_API_KEY,
+    model: env.AI_GATEWAY_MODEL,
+  });
   for (const [name, value] of Object.entries(cors)) response.headers.set(name, value);
   return response;
 }

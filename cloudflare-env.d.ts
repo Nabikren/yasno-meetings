@@ -1,5 +1,6 @@
 declare namespace Cloudflare {
   interface Env {
-    OPENAI_API_KEY?: string;
+    AI_GATEWAY_API_KEY?: string;
+    AI_GATEWAY_MODEL?: string;
   }
 }
