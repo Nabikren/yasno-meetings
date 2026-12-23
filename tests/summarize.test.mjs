@@ -23,16 +23,19 @@ test("валидация до обращения к модели", async () => {
 });
 
 test("без ключа явно помечен только встроенный пример", async () => {
-  const response = await summarize(post(EXAMPLE));
+  const response = await summarize(post(EXAMPLE.replaceAll("\n", "\r\n")));
   const data = await response.json();
   assert.equal(data.demo, true);
-  assert.deepEqual(data.tasks.map(t => t.deadline), [null, null]);
+  assert.match(data.summary, /в пятницу/);
+  assert.deepEqual(data.tasks.map(t => t.owner), ["Аня", "Борис", "Катя", "Аня"]);
+  assert.deepEqual(data.tasks.map(t => t.deadline), [null, null, "до среды", "к четвергу, до 12:00"]);
   assert.equal((await summarize(post("Другой разговор"))).status, 503);
 });
 
-test("с ключом пример проходит через модель, сроки из другой фразы отбрасываются", async () => {
+test("срок релиза из другой фразы отбрасывается", async () => {
+  const transcript = "Договорились выпустить первую версию в пятницу. Аня подготовит макет, Борис проверит форму.";
   let payload;
-  const response = await summarize(post(EXAMPLE), "test", async (url, options) => {
+  const response = await summarize(post(transcript), "test", async (url, options) => {
     assert.equal(url, "https://api.groq.com/openai/v1/chat/completions");
     assert.equal(options.headers.Authorization, "Bearer test");
     payload = JSON.parse(options.body);
@@ -44,7 +47,7 @@ test("с ключом пример проходит через модель, с�
   assert.equal(payload.model, "openai/gpt-oss-120b");
   assert.equal(payload.messages[0].role, "system");
   assert.equal(payload.stream, false);
-  assert.equal(payload.messages[1].content, EXAMPLE);
+  assert.equal(payload.messages[1].content, transcript);
   assert.equal(payload.response_format.json_schema.strict, true);
   const result = await response.json();
   assert.deepEqual(result.tasks, [
