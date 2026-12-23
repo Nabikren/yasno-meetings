@@ -72,9 +72,7 @@ async function readBody(request: Request) {
   }
 }
 
-type GatewayConfig = { key?: string; model?: string };
-
-export async function summarize(request: Request, config: GatewayConfig = {}, send: typeof fetch = fetch) {
+export async function summarize(request: Request, key?: string, send: typeof fetch = fetch) {
   if (request.method !== "POST") return json({ error: "Ожидается POST." }, 405);
   if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
     return json({ error: "Ожидается JSON." }, 415);
@@ -89,8 +87,7 @@ export async function summarize(request: Request, config: GatewayConfig = {}, se
   const error = validate(text);
   if (error) return json({ error }, 400);
 
-  const key = config.key?.trim();
-  if (!key) {
+  if (!key?.trim()) {
     if (text.trim() === EXAMPLE) return json({
       demo: true,
       summary: "Команда договорилась выпустить первую версию в пятницу.",
@@ -102,22 +99,19 @@ export async function summarize(request: Request, config: GatewayConfig = {}, se
     return json({ error: "Модель ещё не подключена. Пока можно посмотреть результат на встроенном примере." }, 503);
   }
 
-  const model = config.model?.trim() || "openai/gpt-5.2";
-  if (model !== "openai/gpt-5.2" && model !== "deepseek/deepseek-v3.1") {
-    return json({ error: "На сервере выбрана неподдерживаемая модель." }, 503);
-  }
-
   const signal = AbortSignal.timeout(45_000);
   try {
-    const response = await send("https://ai-gateway.vercel.sh/v1/chat/completions", {
+    const response = await send("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST", signal, redirect: "error",
-      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+      headers: { Authorization: "Bearer " + key.trim(), "Content-Type": "application/json" },
       body: JSON.stringify({
-        model, max_tokens: 4500, stream: false,
+        model: "openai/gpt-oss-120b", max_completion_tokens: 3000, stream: false,
+        reasoning_effort: "low", include_reasoning: false,
         messages: [{ role: "system", content: instructions }, { role: "user", content: text.trim() }],
         response_format: format,
       }),
     });
+    if (response.status === 413) return json({ error: "Текст превышает лимит модели. Обработайте встречу по частям." }, 413);
     if (response.status === 402) return json({ error: "Лимит обработки исчерпан. Попробуйте после обновления квоты." }, 503);
     if ([401, 403].includes(response.status)) return json({ error: "Сервер не получил доступ к модели. Сообщите об этом владельцу приложения." }, 503);
     if (response.status === 429) return json({ error: "Превышен лимит запросов. Попробуйте позже." }, 429);
@@ -132,4 +126,3 @@ export async function summarize(request: Request, config: GatewayConfig = {}, se
       : json({ error: unavailable }, 502);
   }
 }
-

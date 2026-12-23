@@ -14,7 +14,7 @@ const answer = tasks => Response.json({
 test("валидация до обращения к модели", async () => {
   for (const text of ["", " \n\t", "\u00a0", "a".repeat(MAX_LENGTH + 1)]) {
     assert.ok(validate(text));
-    const response = await summarize(post(text), { key: "test" }, () => assert.fail());
+    const response = await summarize(post(text), "test", () => assert.fail());
     assert.equal(response.status, 400);
   }
   assert.equal(validate("я".repeat(MAX_LENGTH)), "");
@@ -32,8 +32,8 @@ test("без ключа явно помечен только встроенны�
 
 test("с ключом пример проходит через модель, сроки из другой фразы отбрасываются", async () => {
   let payload;
-  const response = await summarize(post(EXAMPLE), { key: "test" }, async (url, options) => {
-    assert.equal(url, "https://ai-gateway.vercel.sh/v1/chat/completions");
+  const response = await summarize(post(EXAMPLE), "test", async (url, options) => {
+    assert.equal(url, "https://api.groq.com/openai/v1/chat/completions");
     assert.equal(options.headers.Authorization, "Bearer test");
     payload = JSON.parse(options.body);
     return answer([
@@ -41,7 +41,7 @@ test("с ключом пример проходит через модель, с�
       { action: "Проверить форму", owner: "Иван", deadline: null, quote: "Борис проверит форму" },
     ]);
   });
-  assert.equal(payload.model, "openai/gpt-5.2");
+  assert.equal(payload.model, "openai/gpt-oss-120b");
   assert.equal(payload.messages[0].role, "system");
   assert.equal(payload.stream, false);
   assert.equal(payload.messages[1].content, EXAMPLE);
@@ -55,13 +55,13 @@ test("с ключом пример проходит через модель, с�
 
 test("сохраняется срок без исполнителя", async () => {
   const quote = "Проверить форму до среды";
-  const response = await summarize(post(quote), { key: "test" }, async () =>
+  const response = await summarize(post(quote), "test", async () =>
     answer([{ action: "Проверить форму", owner: null, deadline: "до среды", quote }]));
   assert.deepEqual((await response.json()).tasks[0], { action: "Проверить форму", owner: null, deadline: "до среды" });
 });
 
 test("допускается встреча без задач", async () => {
-  const response = await summarize(post("Релиз в пятницу."), { key: "test" }, async () => answer([]));
+  const response = await summarize(post("Релиз в пятницу."), "test", async () => answer([]));
   assert.deepEqual((await response.json()).tasks, []);
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
@@ -74,22 +74,21 @@ test("ошибка сети, ответ с нарушенной схемой и 
     [503, async () => new Response("sensitive", { status: 403 })],
     [429, async () => new Response("sensitive", { status: 429 })],
   ]) {
-    const response = await summarize(post("Встреча"), { key: "test" }, send);
+    const response = await summarize(post("Встреча"), "test", send);
     assert.equal(response.status, status);
     assert.doesNotMatch((await response.json()).error, /sensitive/);
   }
 });
 
-test("DeepSeek — модель задаётся только на сервере, клиент не может изменить её", async () => {
+test("модель задаётся только на сервере, клиент не может изменить её", async () => {
   const request = new Request("http://localhost/api/summarize", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text: "Подвели итоги.", model: "unauthorized", key: "client" }),
   });
-  const gateway = { key: "server", model: "deepseek/deepseek-v3.1" };
-  const response = await summarize(request, gateway, async (url, options) => {
+  const response = await summarize(request, "server", async (url, options) => {
     assert.equal(options.headers.Authorization, "Bearer server");
     const payload = JSON.parse(options.body);
-    assert.equal(payload.model, gateway.model);
+    assert.equal(payload.model, "openai/gpt-oss-120b");
     assert.equal(payload.response_format.type, "json_schema");
     return answer([]);
   });
@@ -99,7 +98,7 @@ test("DeepSeek — модель задаётся только на сервер�
 
 test("ошибка квоты не запускает резервный или демонстрационный ответ", async () => {
   let requests = 0;
-  const response = await summarize(post(EXAMPLE), { key: "test" }, async () => {
+  const response = await summarize(post(EXAMPLE), "test", async () => {
     requests++;
     return new Response("sensitive", { status: 402 });
   });
@@ -108,7 +107,8 @@ test("ошибка квоты не запускает резервный или 
   assert.match((await response.json()).error, /Лимит обработки/);
 });
 
-test("неизвестная модель блокируется до обращения к API", async () => {
-  const response = await summarize(post(EXAMPLE), { key: "test", model: "other" }, () => assert.fail());
-  assert.equal(response.status, 503);
+test("если запрос превышает лимит Groq, предлагаем разделить текст", async () => {
+  const response = await summarize(post(EXAMPLE), "test", async () => new Response("sensitive", { status: 413 }));
+  assert.equal(response.status, 413);
+  assert.match((await response.json()).error, /по частям/);
 });
